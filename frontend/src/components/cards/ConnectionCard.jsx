@@ -3,17 +3,36 @@ import LanguageSelector from '../LanguageSelector';
 import StatusIndicator from '../StatusIndicator';
 import UploadAudioButton from '../UploadAudioButton';
 
+const STAGE_LABELS = {
+  transcribing: { title: 'Transcribing speech…', subtitle: 'Detecting language and converting audio to text' },
+  translating: { title: 'Translating text…', subtitle: 'Converting transcript into target language' },
+  synthesizing: { title: 'Synthesizing speech…', subtitle: 'Generating translated audio playback' }
+};
+
+function formatTimer(seconds) {
+  const mins = Math.floor(seconds / 60);
+  const secs = String(seconds % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
+}
+
 export default function ConnectionCard({
   connectionStatus,
   targetLanguage,
   setTargetLanguage,
   isRecording,
+  recordingSeconds = 0,
+  maxRecordingSeconds = 30,
   loading,
+  stage = 'idle',
   onStartRecording,
   onStopRecording,
   onUpload
 }) {
   const isBusy = loading;
+  const stageInfo = STAGE_LABELS[stage] || {
+    title: 'Processing audio…',
+    subtitle: 'Generating transcript, translation, and speech synthesis'
+  };
 
   return (
     <section className="glass-card p-8">
@@ -44,14 +63,23 @@ export default function ConnectionCard({
             } disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none disabled:hover:translate-y-0`}
           >
             <span className="relative z-10 flex items-center justify-center gap-2">
-              <span className={isRecording ? '●' : '◯'}>
-                {isRecording && <span className="animate-pulse">●</span>}
-              </span>
-              {isRecording ? 'Stop & Send' : 'Start Recording'}
+              {isRecording ? (
+                <>
+                  <span className="animate-pulse">●</span>
+                  <span>
+                    Stop &amp; Send ({formatTimer(recordingSeconds)} / {formatTimer(maxRecordingSeconds)})
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span>◯</span>
+                  <span>Start Recording</span>
+                </>
+              )}
             </span>
           </button>
 
-          <UploadAudioButton onFile={onUpload} disabled={isBusy} />
+          <UploadAudioButton onFile={onUpload} disabled={isBusy || isRecording} />
         </div>
 
         {/* Status Messages */}
@@ -59,16 +87,16 @@ export default function ConnectionCard({
           <div className="animate-in space-y-2 rounded-xl border border-blue-500/30 bg-gradient-to-r from-blue-500/10 to-cyan-500/10 px-4 py-3 backdrop-blur-sm">
             <div className="flex items-center gap-2">
               <div className="h-2 w-2 rounded-full bg-blue-400 animate-pulse"></div>
-              <p className="text-sm font-medium text-blue-200">Processing audio…</p>
+              <p className="text-sm font-medium text-blue-200">{stageInfo.title}</p>
             </div>
-            <p className="text-xs text-blue-300/80">Generating transcript, translation, and speech synthesis</p>
+            <p className="text-xs text-blue-300/80">{stageInfo.subtitle}</p>
           </div>
         )}
 
         {/* Info Box */}
         <div className="rounded-xl border border-slate-700/30 bg-slate-800/30 px-4 py-3 backdrop-blur-sm">
           <p className="text-xs text-slate-400">
-            💡 You can record multiple times or upload different audio files. Results will update in real-time.
+            💡 Clips auto-stop at {maxRecordingSeconds}s for fast processing. You can also upload MP3, WAV, or M4A files.
           </p>
         </div>
       </div>

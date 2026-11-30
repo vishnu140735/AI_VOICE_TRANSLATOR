@@ -419,21 +419,24 @@ class TestWebSocketEndpoint:
             try:
                 with client.websocket_connect("/ws") as ws:
                     ws.send_bytes(wav_bytes)
-                    # Read both responses before exiting
-                    msg1 = ws.receive_json()
-                    received.append(msg1)
-                    msg2 = ws.receive_json()
-                    received.append(msg2)
+                    # 1. Early transcription
+                    received.append(ws.receive_json())
+                    # 2. Early translated text (before TTS)
+                    received.append(ws.receive_json())
+                    # 3. Final translation + synthesized audio
+                    received.append(ws.receive_json())
             except (WebSocketDisconnected, Exception) as exc:
                 if "disconnect" not in str(exc).lower() and "cannot call" not in str(exc).lower():
                     raise
 
-        assert len(received) == 2
+        assert len(received) == 3
         assert received[0].get("type") == "transcription"
         assert "original_transcript" in received[0]
-        assert received[1].get("type") == "translation"
-        assert "translated_text" in received[1]
-        assert "translated_audio" in received[1]
+        assert received[1].get("type") == "translation_text"
+        assert received[1].get("translated_text") == "Hola mundo"
+        assert received[2].get("type") == "translation"
+        assert "translated_text" in received[2]
+        assert "translated_audio" in received[2]
 
     def test_websocket_audio_too_large(self, _patch_stt):
         """Audio exceeding MAX_AUDIO_BYTES should return an error response."""

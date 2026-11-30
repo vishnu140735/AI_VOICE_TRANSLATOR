@@ -162,6 +162,20 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 )
                 continue
 
+            # Send translated text immediately before TTS finishes (improves perceived latency)
+            await manager.send_json(
+                websocket,
+                {
+                    "type": "translation_text",
+                    "target_language": target_lang,
+                    "original_transcript": original_text,
+                    "transcript": original_text,
+                    "translated_text": translated_text,
+                    "detected_language": detected_lang,
+                    "translation_time": round(time.time() - start_time, 2),
+                },
+            )
+
             # ------------------------------------------------------------------
             # Step 3: Synthesize (best-effort — empty audio is handled gracefully)
             # ------------------------------------------------------------------

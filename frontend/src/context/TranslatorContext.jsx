@@ -5,15 +5,30 @@ import { createTargetLanguageConfig, normalizeTranslationPayload } from '../serv
 import { createAudioUrlManager } from '../services/ttsService';
 
 const TranslatorContext = createContext(null);
+const HISTORY_STORAGE_KEY = 'vt_history_v1';
+const MAX_HISTORY_ITEMS = 10;
+
+function loadStoredHistory() {
+  try {
+    const raw = window.localStorage.getItem(HISTORY_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
 export function TranslatorProvider({ children }) {
   const [loading, setLoading] = useState(false);
+  const [stage, setStage] = useState('idle'); // 'idle' | 'transcribing' | 'translating' | 'synthesizing'
   const [error, setError] = useState('');
   const [targetLanguage, setTargetLanguage] = useState('hi');
   const [detectedLanguage, setDetectedLanguage] = useState('');
   const [transcript, setTranscript] = useState('');
   const [translatedText, setTranslatedText] = useState('');
   const [translatedAudioSrc, setTranslatedAudioSrc] = useState('');
+  const [processingTime, setProcessingTime] = useState(null);
+  const [history, setHistory] = useState(loadStoredHistory);
   const [connectionStatus, setConnectionStatus] = useState(CONNECTION_STATUS.CONNECTING);
 
   const wsManagerRef = useRef(null);
@@ -23,9 +38,48 @@ export function TranslatorProvider({ children }) {
     audioUrlManagerRef.current = createAudioUrlManager();
   }
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [history]);
+
   const cleanupAudioUrl = useCallback(() => {
     audioUrlManagerRef.current?.clear();
   }, []);
+
+  const clearResults = useCallback(() => {
+    setError('');
+    setTranscript('');
+    setTranslatedText('');
+    setDetectedLanguage('');
+    setProcessingTime(null);
+    cleanupAudioUrl();
+    setTranslatedAudioSrc('');
+  }, [cleanupAudioUrl]);
+
+  const clearHistory = useCallback(() => {
+    setHistory([]);
+  }, []);
+
+  const loadHistoryItem = useCallback(
+    (item) => {
+      if (!item) return;
+      setError('');
+      setDetectedLanguage(item.detectedLanguage || '');
+      setTranscript(item.transcript || '');
+      setTranslatedText(item.translatedText || '');
+      setProcessingTime(item.processingTime ?? null);
+      cleanupAudioUrl();
+      setTranslatedAudioSrc('');
+      if (item.targetLanguage) {
+        setTargetLanguage(item.targetLanguage);
+      }
+    },
+    [cleanupAudioUrl]
+  );
 
   const onJsonMessage = useCallback(
     (payload) => {
@@ -38,10 +92,17 @@ export function TranslatorProvider({ children }) {
       if (payload.error) {
         setError(payload.message || 'Audio processing failed. Please try again.');
         setLoading(false);
+        setStage('idle');
         return;
       }
 
       if (payload.type === 'transcription') {
+        setStage('translating');
+        return;
+      }
+
+      if (payload.type === 'translation_text') {
+        setStage('synthesizing');
         return;
       }
 
@@ -52,23 +113,41 @@ export function TranslatorProvider({ children }) {
         setTranslatedAudioSrc('');
       }
 
+      if (typeof payload.processing_time === 'number') {
+        setProcessingTime(payload.processing_time);
+      }
+
+      if (normalized.originalTranscript && normalized.translatedText) {
+        setHistory((prev) => {
+          const entry = {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            detectedLanguage: normalized.detectedLanguage || 'auto',
+            targetLanguage: payload.target_language || targetLanguage,
+            transcript: normalized.originalTranscript,
+            translatedText: normalized.translatedText,
+            processingTime: typeof payload.processing_time === 'number' ? payload.processing_time : null,
+            createdAt: Date.now()
+          };
+          return [entry, ...prev].slice(0, MAX_HISTORY_ITEMS);
+        });
+      }
+
       setLoading(false);
+      setStage('idle');
       setError('');
     },
-    [cleanupAudioUrl]
+    [targetLanguage]
   );
 
-  const onBinaryMessage = useCallback(
-    (binaryData) => {
-      if (!(binaryData instanceof ArrayBuffer)) return;
+  const onBinaryMessage = useCallback((binaryData) => {
+    if (!(binaryData instanceof ArrayBuffer)) return;
 
-      const audioSrc = audioUrlManagerRef.current?.setFromBinary(binaryData) || '';
-      setTranslatedAudioSrc(audioSrc);
-      setLoading(false);
-      setError('');
-    },
-    []
-  );
+    const audioSrc = audioUrlManagerRef.current?.setFromBinary(binaryData) || '';
+    setTranslatedAudioSrc(audioSrc);
+    setLoading(false);
+    setStage('idle');
+    setError('');
+  }, []);
 
   useEffect(() => {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -106,16 +185,20 @@ export function TranslatorProvider({ children }) {
       if (!buffer) return;
 
       setLoading(true);
+      setStage('transcribing');
       setError('');
       setTranscript('');
       setTranslatedText('');
       setDetectedLanguage('');
+      setProcessingTime(null);
       cleanupAudioUrl();
       setTranslatedAudioSrc('');
 
       const manager = wsManagerRef.current;
       if (!manager) {
         setError('Connection unavailable. Retrying automatically.');
+        setLoading(false);
+        setStage('idle');
         return;
       }
 
@@ -143,11 +226,12 @@ export function TranslatorProvider({ children }) {
     [sendAudioBuffer]
   );
 
-  const recorder = useAudioRecorder(sendAudioBuffer);
+  const recorder = useAudioRecorder(sendAudioBuffer, setError);
 
   const value = useMemo(
     () => ({
       loading,
+      stage,
       error,
       targetLanguage,
       setTargetLanguage,
@@ -155,16 +239,27 @@ export function TranslatorProvider({ children }) {
       transcript,
       translatedText,
       translatedAudioSrc,
+      processingTime,
+      history,
+      clearResults,
+      clearHistory,
+      loadHistoryItem,
       uploadAudioFile,
       connectionStatus,
       ...recorder
     }),
     [
+      clearHistory,
+      clearResults,
       connectionStatus,
       detectedLanguage,
       error,
+      history,
+      loadHistoryItem,
       loading,
+      processingTime,
       recorder,
+      stage,
       targetLanguage,
       transcript,
       translatedAudioSrc,

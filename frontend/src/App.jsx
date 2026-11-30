@@ -2,10 +2,12 @@ import React from 'react';
 import { useTranslator } from './context/TranslatorContext';
 import ConnectionCard from './components/cards/ConnectionCard';
 import ResultsCard from './components/cards/ResultsCard';
+import HistoryList from './components/HistoryList';
 
 export default function App() {
   const {
     loading,
+    stage,
     error,
     targetLanguage,
     setTargetLanguage,
@@ -13,9 +15,16 @@ export default function App() {
     transcript,
     translatedText,
     translatedAudioSrc,
+    processingTime,
+    history,
+    clearResults,
+    clearHistory,
+    loadHistoryItem,
     uploadAudioFile,
     connectionStatus,
     isRecording,
+    recordingSeconds,
+    maxRecordingSeconds,
     startRecording,
     stopRecording
   } = useTranslator();
@@ -52,7 +61,10 @@ export default function App() {
             targetLanguage={targetLanguage}
             setTargetLanguage={setTargetLanguage}
             isRecording={isRecording}
+            recordingSeconds={recordingSeconds}
+            maxRecordingSeconds={maxRecordingSeconds}
             loading={loading}
+            stage={stage}
             onStartRecording={startRecording}
             onStopRecording={stopRecording}
             onUpload={uploadAudioFile}
@@ -63,6 +75,9 @@ export default function App() {
             transcript={transcript}
             translatedText={translatedText}
             translatedAudioSrc={translatedAudioSrc}
+            processingTime={processingTime}
+            stage={stage}
+            onClear={clearResults}
           />
         </div>
 
@@ -73,6 +88,9 @@ export default function App() {
             <p className="text-sm">{error}</p>
           </div>
         )}
+
+        {/* Recent Translations History */}
+        <HistoryList history={history} onSelect={loadHistoryItem} onClear={clearHistory} />
       </main>
     </div>
   );
