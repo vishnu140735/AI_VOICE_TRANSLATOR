@@ -71,8 +71,14 @@ def transcribe(audio_bytes: bytes) -> tuple[str, str]:
         temp_path = temp.name
 
     try:
-        # beam_size=1: fastest CPU transcription (slight accuracy trade-off)
-        segments, info = model.transcribe(temp_path, beam_size=1, language=None)
+        # beam_size=1 + vad_filter=True: skips silence for much faster CPU transcription
+        segments, info = model.transcribe(
+            temp_path,
+            beam_size=1,
+            language=None,
+            vad_filter=True,
+            condition_on_previous_text=False,
+        )
         text = " ".join(seg.text for seg in segments).strip()
         detected_lang = info.language or "unknown"
         logger.debug("Transcribed %d chars; detected language: %s", len(text), detected_lang)

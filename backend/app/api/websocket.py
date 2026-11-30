@@ -133,7 +133,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             # ------------------------------------------------------------------
             try:
                 translated_text: str = await loop.run_in_executor(
-                    None, lambda: translate(original_text, target_lang)
+                    None, lambda: translate(original_text, target_lang, source_lang=detected_lang)
                 )
             except Exception:
                 logger.exception("Translation failed for conn %d", conn_id)

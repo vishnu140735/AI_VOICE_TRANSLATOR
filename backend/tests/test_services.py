@@ -52,23 +52,51 @@ class TestTranslationService:
         result = m.translate("   ", "es")
         assert result == "   "
 
-    def test_translate_calls_translator(self):
+    def test_translate_uses_fast_google_when_available(self):
         m = self._import()
-        mock_translator = MagicMock()
-        mock_translator.translate.return_value = "Hola"
+        with (
+            patch.object(m, "_translate_google_fast", return_value="Hola") as mock_fast,
+            patch.object(m, "_translate_mymemory") as mock_mm,
+        ):
+            result = m.translate("Hello", "es", source_lang="en")
 
-        with patch.object(m, "_get_translator", return_value=mock_translator):
-            result = m.translate("Hello", "es")
-
-        mock_translator.translate.assert_called_once_with("Hello")
+        mock_fast.assert_called_once_with("Hello", "en", "es")
+        mock_mm.assert_not_called()
         assert result == "Hola"
 
-    def test_translate_raises_on_none_result(self):
+    def test_translate_falls_back_to_mymemory_when_google_fails(self):
+        m = self._import()
+        mock_translator = MagicMock()
+        mock_translator.translate.side_effect = Exception("429 Too Many Requests")
+
+        with (
+            patch.object(m, "_translate_google_fast", return_value=None),
+            patch.object(m, "_get_translator", return_value=mock_translator),
+            patch.object(m, "_translate_mymemory", return_value="नमस्ते") as mock_mm,
+        ):
+            result = m.translate("Hello", "hi", source_lang="en")
+
+        mock_mm.assert_called_once_with("Hello", "en", "hi")
+        assert result == "नमस्ते"
+
+    def test_translate_same_language_short_circuits(self):
+        m = self._import()
+        with patch.object(m, "_translate_google_fast") as mock_fast:
+            result = m.translate("Hello", "en", source_lang="en")
+
+        mock_fast.assert_not_called()
+        assert result == "Hello"
+
+    def test_translate_raises_when_all_providers_fail(self):
         m = self._import()
         mock_translator = MagicMock()
         mock_translator.translate.return_value = None
 
-        with patch.object(m, "_get_translator", return_value=mock_translator):
+        with (
+            patch.object(m, "_translate_google_fast", return_value=None),
+            patch.object(m, "_get_translator", return_value=mock_translator),
+            patch.object(m, "_translate_mymemory", return_value=None),
+        ):
             with pytest.raises(RuntimeError, match="empty result"):
                 m.translate("Hello", "es")
 
